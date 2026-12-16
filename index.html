@@ -143,6 +143,19 @@ a{text-decoration:none;color:inherit}
   padding:0 2rem;max-width:900px;
   margin-top:-4vh;
 }
+/* Soft smoky backdrop behind the hero text, so it stays legible over the photo */
+.hero-content::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  left:50%;top:50%;width:150%;height:130%;
+  transform:translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,
+    rgba(10,10,10,.78) 0%,
+    rgba(10,10,10,.62) 35%,
+    rgba(10,10,10,.3) 58%,
+    rgba(10,10,10,0) 74%
+  );
+  filter:blur(24px);
+}
 
 /* LOGO — hero centrepiece */
 .hero-logo-wrap{
@@ -188,6 +201,7 @@ a{text-decoration:none;color:inherit}
   color:var(--white);margin-bottom:1rem;
   opacity:0;
   letter-spacing:-.01em;
+  text-shadow:0 2px 18px rgba(0,0,0,.75), 0 0 40px rgba(0,0,0,.5);
 }
 .hero-title em{font-style:italic;color:var(--gold)}
 
@@ -197,6 +211,7 @@ a{text-decoration:none;color:inherit}
   line-height:1.85;margin-bottom:1.8rem;
   font-weight:300;letter-spacing:.02em;
   opacity:0;
+  text-shadow:0 1px 12px rgba(0,0,0,.8), 0 0 30px rgba(0,0,0,.6);
 }
 
 .hero-btns{display:flex;gap:1.2rem;flex-wrap:wrap;justify-content:center;opacity:0}
