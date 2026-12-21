@@ -1,4 +1,4 @@
-/* BWF Funnel v2: quote submission (with Netlify Forms file upload) and GA4 funnel events. */
+/* BWF P0: one owner for quote submission and GA4 funnel events. */
 (function () {
   'use strict';
   var form = document.getElementById('qform');
@@ -8,10 +8,8 @@
 
   var formId = form ? form.getAttribute('name') : 'bwf-quote';
   var kitchen = formId === 'bwf-kitchen-quote';
-  var restoration = formId === 'bwf-restoration-quote';
-  var page = form
-    ? (kitchen ? 'kitchens' : restoration ? 'restoration' : 'home')
-    : (document.currentScript && document.currentScript.getAttribute('data-bwf-page')) || 'other';
+  var page = form ? (kitchen ? 'kitchens' : 'home') :
+    (document.currentScript && document.currentScript.getAttribute('data-bwf-page')) || 'other';
   var key = 'bwf_lead_sent';
   var windowMs = 24 * 60 * 60 * 1000;
   var sending = false;
@@ -20,7 +18,7 @@
   var viewed = false;
   var attempts = 0;
   var invalidFields = {};
-  var fields = ['name', 'phone', 'photo', 'first-name', 'last-name', 'email', 'project-type', 'city', 'message'];
+  var fields = ['first-name', 'last-name', 'email', 'phone', 'project-type', 'city', 'message'];
   var btn = form && form.querySelector('.fsub');
   var btnText = btn && btn.querySelector('span');
   var originalButtonText = btnText && btnText.textContent;
@@ -38,13 +36,8 @@
     'Other Cabinetry': 'custom_cabinetry'
   };
 
-  function defaultServiceGroup() {
-    if (kitchen) return 'custom_cabinetry';
-    if (restoration) return 'antique_restoration';
-    return 'unspecified';
-  }
-
   function send(name, extra) {
+    // Analytics must never interrupt submission, confirmation or the duplicate guard.
     try {
       if (typeof window.gtag !== 'function') return;
       var selected = form && form.elements.namedItem('project-type');
@@ -53,10 +46,10 @@
         transport_type: 'beacon',
         form_id: formId,
         page_type: page,
-        service_group: (selected && serviceGroups[selected.value]) || defaultServiceGroup(),
-        funnel_version: 'lote4_v2'
+        service_group: serviceGroups[selected && selected.value] || 'unspecified',
+        funnel_version: 'p0_v1'
       };
-      Object.keys(extra || {}).forEach(function (k) { params[k] = extra[k]; });
+      Object.keys(extra || {}).forEach(function (key) { params[key] = extra[key]; });
       window.gtag('event', name, params);
     } catch (_) {}
   }
@@ -84,21 +77,13 @@
     var cta = a.getAttribute('data-bwf-quote-cta');
     if (cta) send('bwf_quote_click', { cta_location: cta });
 
+    // Preserve existing contact-click events and their business contact targets.
     var href = a.getAttribute('href') || '';
     var name, target;
-    if (href.indexOf('tel:') === 0) {
-      name = 'phone_click';
-      target = href.slice(4);
-    } else if (href.indexOf('sms:') === 0) {
-      name = 'sms_click';
-      target = href.slice(4).split('?')[0];
-    } else if (href.indexOf('wa.me/') !== -1 || href.indexOf('whatsapp.com') !== -1) {
-      name = 'whatsapp_click';
-      target = (href.match(/wa\.me\/(\d+)/) || ['', ''])[1];
-    } else if (href.indexOf('mailto:') === 0) {
-      name = 'email_click';
-      target = href.slice(7).split('?')[0];
-    }
+    if (href.indexOf('tel:') === 0) { name = 'phone_click'; target = href.slice(4); }
+    else if (href.indexOf('wa.me/') !== -1 || href.indexOf('whatsapp.com') !== -1) {
+      name = 'whatsapp_click'; target = (href.match(/wa\.me\/(\d+)/) || ['', ''])[1];
+    } else if (href.indexOf('mailto:') === 0) { name = 'email_click'; target = href.slice(7).split('?')[0]; }
     if (name) {
       var section = a.closest('[id]');
       send(name, { location: section ? section.id : 'page', target: target, page: page });
@@ -107,25 +92,30 @@
 
   if (!form || !ok) return;
 
+  // Preserve the existing, shared 24-hour lock, including reloads and both pages.
   if (sentRecently()) {
     var p = ok.querySelector('p');
-    if (p) p.textContent = 'We already have your request from today. Need to add something? Call or text (689) 250-1209.';
+    if (p) p.textContent = 'We already have your request from today. Need to add something? Call or WhatsApp us.';
     showConfirmation();
     blocked('recent_submission_on_load');
   }
 
+  // BFCache restores the old DOM and JS state instead of running this script again.
+  // Another page may have submitted while this one was cached. Synchronize its UI,
+  // without resetting pending requests or replaying start/view/lead events.
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
     if (sentRecently() && form.style.display !== 'none') {
       var p = ok.querySelector('p');
-      if (p) p.textContent = 'We already have your request from today. Need to add something? Call or text (689) 250-1209.';
+      if (p) p.textContent = 'We already have your request from today. Need to add something? Call or WhatsApp us.';
       showConfirmation();
       blocked('recent_submission_on_restore');
     }
     checkView();
   });
 
-  var firstField = form.querySelector('[name="name"], [name="first-name"]');
+  // Observe the first field, not the entire tall form (important on mobile).
+  var firstField = form.querySelector('[name="first-name"]');
   function checkView() {
     if (viewed || document.hidden || form.style.display === 'none' || !firstField) return;
     var rect = firstField.getBoundingClientRect();
@@ -152,6 +142,7 @@
       viewObserver = new IntersectionObserver(checkView, { threshold: [0, 0.5, 1] });
       viewObserver.observe(firstField);
     }
+    // Reveal animations can change opacity without changing intersection geometry.
     if ('MutationObserver' in window) {
       revealObserver = new MutationObserver(checkView);
       for (var parent = firstField; parent; parent = parent.parentElement) {
@@ -170,17 +161,16 @@
   function recordInput(e) {
     if (!editable(e.target)) return;
     delete invalidFields[e.target.name];
-    var hasVal = e.target.type === 'file'
-      ? (e.target.files && e.target.files.length > 0)
-      : !!String(e.target.value).trim();
-    if (started || sentRecently() || !hasVal) return;
+    if (started || sentRecently() || !String(e.target.value).trim()) return;
     checkView();
     started = true;
+    // Keep the existing custom name; do not manually duplicate GA4 form_start.
     send('bwf_form_start', { field_name: e.target.name });
   }
   form.addEventListener('input', recordInput);
   form.addEventListener('change', recordInput);
 
+  // Native validation can stop submit before the submit listener runs.
   form.addEventListener('invalid', function (e) {
     var field = e.target;
     if (!editable(field)) return;
@@ -202,26 +192,23 @@
 
     sending = true;
     attempts += 1;
-    if (btn) btn.disabled = true;
-    if (btnText) btnText.textContent = 'Sending...';
-    var photoInput = form.elements.namedItem('photo');
-    var photoCount = (photoInput && photoInput.files) ? photoInput.files.length : 0;
-    send('bwf_form_submit', { attempt_number: attempts, photo_count: photoCount });
+    btn.disabled = true;
+    btnText.textContent = 'Sending...';
+    send('bwf_form_submit', { attempt_number: attempts });
 
+    // Keep the existing notification subject; no customer text enters analytics.
     var subject = form.querySelector('#bwf-subject');
-    function value(n) { var field = form.elements.namedItem(n); return field ? field.value : ''; }
+    function value(name) { var field = form.elements.namedItem(name); return field ? field.value : ''; }
     if (subject) {
-      var fullName = value('name') || (value('first-name') + ' ' + value('last-name')).trim();
-      var prefix = kitchen ? 'Kitchen quote — ' : restoration ? 'Furniture restoration quote — ' : 'Quote — ';
-      subject.value = prefix + fullName + (photoCount ? ' (' + photoCount + ' photo' + (photoCount > 1 ? 's' : '') + ')' : '');
+      var project = value('project-type');
+      var city = value('city');
+      subject.value = (kitchen ? 'Kitchen quote — ' : 'Quote — ') +
+        (value('first-name') + ' ' + value('last-name')).trim() +
+        (project ? ' — ' + project : '') + (city ? ' (' + city + ')' : '');
     }
 
     var httpStatus = 0;
-    var isMultipart = (form.getAttribute('enctype') || '').toLowerCase() === 'multipart/form-data';
     Promise.resolve().then(function () {
-      if (isMultipart) {
-        return fetch('/', { method: 'POST', body: new FormData(form) });
-      }
       return fetch('/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -229,27 +216,27 @@
       });
     }).then(function (response) {
       if (!response.ok) { httpStatus = response.status; throw new Error('form_http_error'); }
+      // Lock before analytics; storage/gtag failures must not invite a second POST.
       confirmed = true;
       sending = false;
       try { localStorage.setItem(key, String(Date.now())); } catch (_) {}
       showConfirmation();
       send('generate_lead', {
         event_category: 'contact_form',
-        event_label: kitchen ? 'bwf_kitchen_landing' : restoration ? 'bwf_restoration_landing' : 'bwf_quote_request',
-        value: 1,
-        photo_count: photoCount
+        event_label: kitchen ? 'bwf_kitchen_landing' : 'bwf_quote_request',
+        value: 1
       });
     }).catch(function () {
       if (confirmed) return;
       sending = false;
-      if (btn) btn.disabled = false;
-      if (btnText) btnText.textContent = originalButtonText;
+      btn.disabled = false;
+      btnText.textContent = originalButtonText;
       send('bwf_form_error', {
         error_type: httpStatus ? 'http' : 'network',
         error_code: httpStatus ? 'http_' + httpStatus : 'request_failed',
         attempt_number: attempts
       });
-      alert('Error sending. Please call or text (689) 250-1209 or email brandtwoodfinishing@gmail.com');
+      alert('Error sending. Please call (689) 250-1209 or email brandtwoodfinishing@gmail.com');
     });
   });
 })();
