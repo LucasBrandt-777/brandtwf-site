@@ -12,7 +12,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function setup(t, file, options = {}) {
   const html = fs.readFileSync(path.join(root, file), 'utf8');
   const dom = new JSDOM(html, {
-    url: 'https://brandtwf.com/' + file,
+    url: 'https://brandtwf.com/' + file + (options.query || ''),
     runScripts: 'outside-only',
     pretendToBeVisual: true
     // No resources option: scripts, fonts, images and tags cannot make network requests.
@@ -51,6 +51,7 @@ function setup(t, file, options = {}) {
   if (options.noObserver) delete w.IntersectionObserver;
   // Let the analytics handler see clicks, but don't navigate to another document.
   d.addEventListener('click', e => e.preventDefault());
+  if (options.beforeRun) options.beforeRun(w);
   w.eval(code);
   return {
     w, d, form, events, posts, alerts,
@@ -314,3 +315,245 @@ test('all page inline scripts and shared module parse; one handler include per p
   }
   assert.equal((code.match(/send\('generate_lead'/g) || []).length, 1);
 });
+
+// Optional browser measurement for the restoration form only. No remote SDK is
+// fetched here: jsdom omits resources and fetch is stubbed by setup().
+function restoration(t, options) {
+  const h = setup(t, 'index.html', options);
+  h.notice = h.d.querySelector('#bwf-restoration-measurement');
+  h.box = h.d.querySelector('#bwf-ads-consent');
+  assert.equal(h.notice.hidden, true);
+  assert.equal(h.box.checked, false);
+  h.valid();
+  h.fill('project-type', 'Antique Furniture Restoration', 'change');
+  h.sdk = () => h.d.querySelectorAll('script[src="https://bzrcdn.openai.com/sdk/oaiq.min.js"]').length;
+  return h;
+}
+
+test('restoration: an unchecked choice never loads the SDK or blocks a quote', async t => {
+  const h = restoration(t);
+  assert.equal(h.notice.hidden, false);
+  assert.equal(h.sdk(), 0);
+  h.submit(); await tick();
+  assert.equal(h.sdk(), 0);
+  assert.equal(typeof h.w.oaiq, 'undefined');
+  assert.equal(h.event('generate_lead').length, 1);
+  assert.equal(h.posts.length, 1);
+});
+
+test('restoration: one successful POST after opt-in queues one standard lead with no manual user fields', async t => {
+  let finish;
+  const h = restoration(t, {respond: () => new Promise(resolve => { finish = resolve; })});
+  h.box.checked = true;
+  assert.equal(h.sdk(), 0);
+  h.submit(); h.submit(); await tick();
+  assert.equal(h.sdk(), 0);
+  assert.equal(h.posts.length, 1);
+  assert.doesNotMatch(h.posts[0][1].body, /oaiq|bwf-ads-consent|data-pixel/);
+  finish({ok:true, status:200, redirected:false}); await tick();
+  h.submit(); h.w.dispatchEvent(new h.w.PageTransitionEvent('pageshow', {persisted:true})); await tick();
+  assert.equal(h.sdk(), 1);
+  assert.equal(h.event('generate_lead').length, 1);
+  assert.equal(h.posts.length, 1);
+  const calls = Array.from(h.w.oaiq.q, item => Array.from(item));
+  assert.deepEqual(calls.map(item => item[0]), ['consent', 'init', 'measure']);
+  assert.equal(calls[0][1], true);
+  assert.deepEqual(Object.keys(calls[1][1]), ['pixelId']);
+  assert.equal(calls[1][1].pixelId, h.notice.dataset.pixel);
+  assert.ok(calls[1][1].pixelId.length > 0);
+  assert.equal(calls[2][1], 'lead_created');
+  assert.deepEqual(Object.keys(calls[2][2]), ['type']);
+  assert.equal(calls[2][2].type, 'customer_action');
+  assert.deepEqual(Object.keys(calls[2][3]), ['event_id']);
+  assert.match(calls[2][3].event_id, /^[a-f0-9-]{36}$/i);
+  assert.doesNotMatch(JSON.stringify(calls), /Private|example.invalid|15555550123/);
+});
+
+for (const [label, respond] of [
+  ['HTTP rejection', () => Promise.resolve({ok:false, status:400})],
+  ['network error', () => Promise.reject(new Error('offline'))],
+  ['redirect', () => Promise.resolve({ok:true, status:200, redirected:true})]
+]) {
+  test('restoration: no pixel for ' + label, async t => {
+    const h = restoration(t, {respond});
+    h.box.checked = true;
+    h.submit(); await tick();
+    assert.equal(h.sdk(), 0);
+    assert.equal(typeof h.w.oaiq, 'undefined');
+  });
+}
+
+test('restoration: a retry after an HTTP failure counts only the subsequent success', async t => {
+  const h = restoration(t, {respond: () => Promise.resolve({ok:false, status:503})});
+  h.box.checked = true;
+  h.submit(); await tick();
+  assert.equal(h.sdk(), 0);
+  h.setResponse(() => Promise.resolve({ok:true,status:200}));
+  h.submit(); await tick();
+  assert.equal(h.sdk(), 1);
+  assert.equal(h.w.oaiq.q.filter(c=>c[0]==='measure').length, 1);
+});
+
+test('restoration: changing service clears consent, cabinetry never fires', async t => {
+  const h = restoration(t);
+  h.box.checked = true;
+  h.fill('project-type','Custom Kitchen Cabinets','change');
+  assert.equal(h.box.checked,false);
+  assert.equal(h.notice.hidden,true);
+  h.submit(); await tick();
+  assert.equal(h.sdk(),0);
+  assert.equal(h.posts.length,1);
+});
+
+for (const [key, value] of [['globalPrivacyControl', true], ['doNotTrack', '1']]) {
+  test('restoration: suppress measurement with ' + key, async t => {
+    const h=restoration(t);
+    Object.defineProperty(h.w.navigator,key,{value});
+    h.fill('project-type','Antique Furniture Restoration','change');
+    assert.equal(h.notice.hidden, true);
+    h.box.checked=true;
+    h.submit(); await tick();
+    assert.equal(h.sdk(),0);
+    assert.equal(h.posts.length,1);
+  });
+}
+
+test('restoration: consent withdrawn in flight is honored', async t => {
+  let done;
+  const h=restoration(t,{respond:() => new Promise(resolve=>{done=resolve;})});
+  h.box.checked=true;
+  h.submit(); await tick();
+  h.box.checked=false;
+  done({ok:true,status:200}); await tick();
+  assert.equal(h.sdk(),0);
+});
+
+test('restoration: honeypot confirmation and validation errors never count', async t => {
+  const h=restoration(t);
+  h.box.checked=true;
+  h.fill('email','bad');
+  h.submit(); await tick();
+  h.fill('email','fake@example.invalid');
+  h.form.elements.namedItem('bot-field').value='bot';
+  h.submit(); await tick();
+  assert.equal(h.sdk(),0);
+  assert.equal(h.posts.length,0);
+});
+
+test('restoration: reloading a previous confirmation cannot replay the pixel', async t => {
+  const h=restoration(t,{timestamp:Date.now()});
+  h.box.checked=true;
+  h.submit(); await tick();
+  assert.equal(h.posts.length,0);
+  assert.equal(h.sdk(),0);
+});
+
+test('restoration: blocked SDK cannot hide confirmation or affect Google measurement', async t => {
+  const h=restoration(t);
+  h.d.head.appendChild=()=>{throw new Error('blocked')};
+  h.box.checked=true;
+  h.submit(); await tick();
+  assert.equal(h.event('generate_lead').length,1);
+  assert.equal(h.alerts.length,0);
+  assert.equal(h.form.style.display,'none');
+});
+
+test('restoration: independent of Google tag and inaccessible storage', async t => {
+  const h=restoration(t,{noGtag:true,storageDenied:true});
+  h.box.checked=true;
+  h.submit(); await tick();
+  h.submit(); await tick();
+  assert.equal(h.w.oaiq.q.filter(c=>c[0]==='measure').length,1);
+  assert.equal(h.posts.length,1);
+});
+
+// Campaign contact references. Fixed ad fingerprints stand in for production URL
+// parameters here. All clicks are cancelled, and no call or message leaves jsdom.
+const restorationQuery = '?utm_source=chatgpt&utm_medium=paid&utm_campaign=bwf_antique_restoration_orlando_test';
+const sampleAd = 'ad_' + 'a'.repeat(32);
+const callNotes = h => [...h.d.querySelectorAll('.bwf-call-ref:not([hidden])')];
+const whatsApp = h => [...h.d.querySelectorAll('a[href^="https://wa.me/"]')];
+
+for (const [letter, fingerprint] of [
+  ['A', '0f83dc08c0464c11519bffca6b9625b0bb748c2ada8b1fa3937b676d77c7c358'],
+  ['B', 'f74bc9543c58f02ea8ad4c1490376a65f622f914a9e80e79c040cf2915152723']
+]) {
+  test('paid restoration ' + letter + ': two editable drafts, two call notes and no lead', async t => {
+    const h = setup(t, 'index.html', {
+      query: restorationQuery + '&utm_content=' + sampleAd + '&oppref=example-click#services',
+      beforeRun(w) {
+        w.TextEncoder = TextEncoder;
+        Object.defineProperty(w.crypto, 'subtle', { value: {
+          async digest(method, bytes) {
+            assert.equal(method,'SHA-256');
+            assert.equal(new TextDecoder().decode(bytes),sampleAd);
+            return Buffer.from(fingerprint,'hex');
+          }
+        }});
+      }
+    });
+    await tick();
+    const ref = 'GPT-' + letter;
+    assert.equal(callNotes(h).length, 2);
+    assert.equal(whatsApp(h).length, 2);
+    for (const note of callNotes(h)) {
+      const tel = note.previousElementSibling;
+      assert.equal(tel.getAttribute('aria-describedby'), note.id);
+      assert.equal(note.textContent, 'Mention ' + ref + ' when calling.');
+      assert.equal(tel.href, 'tel:+16892501209');
+      h.click(tel);
+    }
+    for (const a of whatsApp(h)) {
+      const url = new URL(a.href);
+      assert.equal(url.origin + url.pathname, 'https://wa.me/16892501209');
+      assert.deepEqual([...url.searchParams.keys()], ['text']);
+      assert.ok(url.searchParams.get('text').endsWith(' (Ref. ' + ref + ')'));
+      assert.doesNotMatch(a.href, /utm_|example-click|oppref|ad_aaaa/);
+      h.click(a.querySelector('span') || a);
+    }
+    h.w.eval(code);
+    await tick();
+    assert.equal(callNotes(h).length,2);
+    assert.ok(whatsApp(h).every(a => a.href.split('GPT-').length === 2));
+    assert.equal(h.event('phone_click').length, 2);
+    assert.equal(h.event('whatsapp_click').length, 2);
+    assert.equal(h.event('generate_lead').length, 0);
+    assert.equal(h.posts.length, 0);
+    assert.equal(h.w.oaiq, undefined);
+    assert.equal(h.w.localStorage.length + h.w.sessionStorage.length,0);
+  });
+}
+for (const suffix of ['', '&utm_content=%7Bad_id%7D', '&utm_content=' + sampleAd,
+                       '&utm_content=one&utm_content=two']) {
+  test('paid restoration: use only GPT-R when the ad is unavailable ' + suffix, async t => {
+    const h = setup(t,'index.html',{query:restorationQuery+suffix, noGtag:true, storageDenied:true});
+    await tick();
+    assert.equal(callNotes(h).length,2);
+    assert.ok(callNotes(h).every(n=>n.textContent.includes('GPT-R')));
+    assert.deepEqual(whatsApp(h).map(a=>new URL(a.href).searchParams.get('text')),[
+      "Hi, I'd like to request a quote from Brandt Wood Finishing. (Ref. GPT-R)",
+      'Olá, gostaria de enviar fotos do meu projeto. (Ref. GPT-R)'
+    ]);
+  });
+}
+
+for (const [name, query, privacy] of [
+  ['direct', ''],
+  ['Google', restorationQuery.replace('chatgpt','google')],
+  ['unpaid ChatGPT', restorationQuery.replace('paid','organic')],
+  ['other campaign', restorationQuery.replace('antique_restoration','kitchens')],
+  ['conflicting source', restorationQuery + '&utm_source=google'],
+  ['GPC', restorationQuery, ['globalPrivacyControl',true]],
+  ['DNT', restorationQuery, ['doNotTrack','1']]
+]) {
+  test('no paid contact references for ' + name, async t => {
+    const h=setup(t,'index.html',{query, beforeRun(w){
+      if (privacy) Object.defineProperty(w.navigator,privacy[0],{value:privacy[1]});
+    }});
+    await tick();
+    assert.equal(callNotes(h).length,0);
+    assert.ok(whatsApp(h).every(a=>!a.href.includes('GPT-')));
+    assert.equal(h.d.querySelectorAll('a[href^="tel:"][aria-describedby]').length,0);
+    assert.equal(h.w.oaiq,undefined);
+  });
+}
