@@ -309,6 +309,14 @@ footer a{color:var(--gold);text-decoration:none}
   .bwf-mb-btn svg{flex-shrink:0}
 }
 
+#bwf-restoration-measurement{font-size:.82rem;line-height:1.55;color:var(--gray-l)}
+#bwf-restoration-measurement label{display:flex;align-items:flex-start;gap:.65rem;font-weight:400;color:var(--white);cursor:pointer}
+#bwf-ads-consent{margin-top:.16rem;flex:none;width:1rem;height:1rem;accent-color:var(--gold)}
+#bwf-restoration-measurement p{margin:.4rem 0 .4rem 1.65rem}
+#bwf-restoration-measurement details{margin-left:1.65rem}
+#bwf-restoration-measurement details p{margin-left:0}
+#bwf-restoration-measurement a,#bwf-restoration-measurement summary{color:var(--gold);cursor:pointer}
+#bwf-restoration-measurement a{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -525,6 +533,20 @@ footer a{color:var(--gold);text-decoration:none}
             <input type="file" id="photo" name="photo" class="fi" accept="image/*" multiple style="padding:.75rem;cursor:pointer;">
             <p style="font-size:.72rem;color:var(--gray-l);margin-top:.3rem;">Attach one or more photos for a faster, more accurate estimate.</p>
           </div>
+        <div id="bwf-restoration-measurement" class="fg" data-pixel="WXYcnB8De6KNuMUj1EyiTH" hidden>
+          <label for="bwf-ads-consent">
+            <input id="bwf-ads-consent" type="checkbox" autocomplete="off" aria-describedby="bwf-ads-notice">
+            <span>Allow BWF to measure this request with ChatGPT Ads (optional)</span>
+          </label>
+          <p id="bwf-ads-notice">If you agree, the OpenAI pixel can use cookies and hashed contact details to match your request to an ad. Your choice won’t affect your quote.</p>
+          <details>
+            <summary>How measurement works</summary>
+            <p>After a successful restoration request, OpenAI may receive a submission event, the site origin, browser and click identifiers, and hashed contact details such as email or phone number. These help measure and improve advertising. BWF doesn’t include your project description or photos in this event.</p>
+            <p>The click cookie lasts up to 30 days and the browser cookie up to a year. You can clear them in your browser’s site settings. We ask again for each new request. <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a></p>
+          </details>
+        </div>
+
+
           <button type="submit" class="fsub"><span>Get My Free Quote &rarr;</span></button>
           <p style="font-size:.72rem;color:var(--gray-l);text-align:center;">Prefer to text? <a href="sms:+16892501209?&body=Hi%20Brandt%20Wood%20Finishing%2C%20I%27d%20like%20a%20quote.%20Here%20is%20a%20photo%20of%20my%20project%3A" style="color:var(--gold);text-decoration:none;border-bottom:1px solid rgba(201,168,76,.4);">Text a photo to (689) 250-1209</a>.</p>
         </form>
@@ -538,7 +560,7 @@ footer a{color:var(--gold);text-decoration:none}
   <span><a href="tel:+16892501209">(689) 250-1209</a> &middot; <a href="/">Home</a> &middot; <a href="/custom/kitchens">Custom Kitchens</a> &middot; <a href="/reviews">Reviews</a> &middot; <a href="/faq">FAQ</a></span>
 </footer>
 
-<script src="/bwf-funnel-v1.js" data-bwf-page="restoration"></script>
+<script src="/bwf-funnel-v1.js?v=lote4-20261220" data-bwf-page="restoration"></script>
 
 <!-- ═══ MOBILE STICKY SMS + CALL BAR ═══ -->
 <div class="bwf-mobile-bar" id="mobile-sticky-bar" role="region" aria-label="Quick quote by text or phone">
