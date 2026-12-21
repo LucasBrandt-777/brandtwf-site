@@ -314,3 +314,154 @@ test('all page inline scripts and shared module parse; one handler include per p
   }
   assert.equal((code.match(/send\('generate_lead'/g) || []).length, 1);
 });
+
+// Optional browser measurement for the restoration form only. No remote SDK is
+// fetched here: jsdom omits resources and fetch is stubbed by setup().
+function restoration(t, options) {
+  const h = setup(t, 'index.html', options);
+  h.notice = h.d.querySelector('#bwf-restoration-measurement');
+  h.box = h.d.querySelector('#bwf-ads-consent');
+  assert.equal(h.notice.hidden, true);
+  assert.equal(h.box.checked, false);
+  h.valid();
+  h.fill('project-type', 'Antique Furniture Restoration', 'change');
+  h.sdk = () => h.d.querySelectorAll('script[src="https://bzrcdn.openai.com/sdk/oaiq.min.js"]').length;
+  return h;
+}
+
+test('restoration: an unchecked choice never loads the SDK or blocks a quote', async t => {
+  const h = restoration(t);
+  assert.equal(h.notice.hidden, false);
+  assert.equal(h.sdk(), 0);
+  h.submit(); await tick();
+  assert.equal(h.sdk(), 0);
+  assert.equal(typeof h.w.oaiq, 'undefined');
+  assert.equal(h.event('generate_lead').length, 1);
+  assert.equal(h.posts.length, 1);
+});
+
+test('restoration: one successful POST after opt-in queues one standard lead with no manual user fields', async t => {
+  let finish;
+  const h = restoration(t, {respond: () => new Promise(resolve => { finish = resolve; })});
+  h.box.checked = true;
+  assert.equal(h.sdk(), 0);
+  h.submit(); h.submit(); await tick();
+  assert.equal(h.sdk(), 0);
+  assert.equal(h.posts.length, 1);
+  assert.doesNotMatch(h.posts[0][1].body, /oaiq|bwf-ads-consent|data-pixel/);
+  finish({ok:true, status:200, redirected:false}); await tick();
+  h.submit(); h.w.dispatchEvent(new h.w.PageTransitionEvent('pageshow', {persisted:true})); await tick();
+  assert.equal(h.sdk(), 1);
+  assert.equal(h.event('generate_lead').length, 1);
+  assert.equal(h.posts.length, 1);
+  const calls = Array.from(h.w.oaiq.q, item => Array.from(item));
+  assert.deepEqual(calls.map(item => item[0]), ['consent', 'init', 'measure']);
+  assert.equal(calls[0][1], true);
+  assert.deepEqual(Object.keys(calls[1][1]), ['pixelId']);
+  assert.equal(calls[1][1].pixelId, h.notice.dataset.pixel);
+  assert.ok(calls[1][1].pixelId.length > 0);
+  assert.equal(calls[2][1], 'lead_created');
+  assert.deepEqual(Object.keys(calls[2][2]), ['type']);
+  assert.equal(calls[2][2].type, 'customer_action');
+  assert.deepEqual(Object.keys(calls[2][3]), ['event_id']);
+  assert.match(calls[2][3].event_id, /^[a-f0-9-]{36}$/i);
+  assert.doesNotMatch(JSON.stringify(calls), /Private|example.invalid|15555550123/);
+});
+
+for (const [label, respond] of [
+  ['HTTP rejection', () => Promise.resolve({ok:false, status:400})],
+  ['network error', () => Promise.reject(new Error('offline'))],
+  ['redirect', () => Promise.resolve({ok:true, status:200, redirected:true})]
+]) {
+  test('restoration: no pixel for ' + label, async t => {
+    const h = restoration(t, {respond});
+    h.box.checked = true;
+    h.submit(); await tick();
+    assert.equal(h.sdk(), 0);
+    assert.equal(typeof h.w.oaiq, 'undefined');
+  });
+}
+
+test('restoration: a retry after an HTTP failure counts only the subsequent success', async t => {
+  const h = restoration(t, {respond: () => Promise.resolve({ok:false, status:503})});
+  h.box.checked = true;
+  h.submit(); await tick();
+  assert.equal(h.sdk(), 0);
+  h.setResponse(() => Promise.resolve({ok:true,status:200}));
+  h.submit(); await tick();
+  assert.equal(h.sdk(), 1);
+  assert.equal(h.w.oaiq.q.filter(c=>c[0]==='measure').length, 1);
+});
+
+test('restoration: changing service clears consent, cabinetry never fires', async t => {
+  const h = restoration(t);
+  h.box.checked = true;
+  h.fill('project-type','Custom Kitchen Cabinets','change');
+  assert.equal(h.box.checked,false);
+  assert.equal(h.notice.hidden,true);
+  h.submit(); await tick();
+  assert.equal(h.sdk(),0);
+  assert.equal(h.posts.length,1);
+});
+
+for (const [key, value] of [['globalPrivacyControl', true], ['doNotTrack', '1']]) {
+  test('restoration: suppress measurement with ' + key, async t => {
+    const h=restoration(t);
+    Object.defineProperty(h.w.navigator,key,{value});
+    h.fill('project-type','Antique Furniture Restoration','change');
+    assert.equal(h.notice.hidden, true);
+    h.box.checked=true;
+    h.submit(); await tick();
+    assert.equal(h.sdk(),0);
+    assert.equal(h.posts.length,1);
+  });
+}
+
+test('restoration: consent withdrawn in flight is honored', async t => {
+  let done;
+  const h=restoration(t,{respond:() => new Promise(resolve=>{done=resolve;})});
+  h.box.checked=true;
+  h.submit(); await tick();
+  h.box.checked=false;
+  done({ok:true,status:200}); await tick();
+  assert.equal(h.sdk(),0);
+});
+
+test('restoration: honeypot confirmation and validation errors never count', async t => {
+  const h=restoration(t);
+  h.box.checked=true;
+  h.fill('email','bad');
+  h.submit(); await tick();
+  h.fill('email','fake@example.invalid');
+  h.form.elements.namedItem('bot-field').value='bot';
+  h.submit(); await tick();
+  assert.equal(h.sdk(),0);
+  assert.equal(h.posts.length,0);
+});
+
+test('restoration: reloading a previous confirmation cannot replay the pixel', async t => {
+  const h=restoration(t,{timestamp:Date.now()});
+  h.box.checked=true;
+  h.submit(); await tick();
+  assert.equal(h.posts.length,0);
+  assert.equal(h.sdk(),0);
+});
+
+test('restoration: blocked SDK cannot hide confirmation or affect Google measurement', async t => {
+  const h=restoration(t);
+  h.d.head.appendChild=()=>{throw new Error('blocked')};
+  h.box.checked=true;
+  h.submit(); await tick();
+  assert.equal(h.event('generate_lead').length,1);
+  assert.equal(h.alerts.length,0);
+  assert.equal(h.form.style.display,'none');
+});
+
+test('restoration: independent of Google tag and inaccessible storage', async t => {
+  const h=restoration(t,{noGtag:true,storageDenied:true});
+  h.box.checked=true;
+  h.submit(); await tick();
+  h.submit(); await tick();
+  assert.equal(h.w.oaiq.q.filter(c=>c[0]==='measure').length,1);
+  assert.equal(h.posts.length,1);
+});

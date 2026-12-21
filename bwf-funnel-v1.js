@@ -92,6 +92,54 @@
 
   if (!form || !ok) return;
 
+  // Restoration only. This optional, unnamed checkbox is never sent with the quote.
+  var notice = document.getElementById('bwf-restoration-measurement');
+  var consent = document.getElementById('bwf-ads-consent');
+  var projectField = form.elements.namedItem('project-type');
+  var pixelId = notice && notice.getAttribute('data-pixel');
+  function eligible(project) {
+    return formId === 'bwf-quote' && project === 'Antique Furniture Restoration' &&
+      !!pixelId && !!consent && window.location.protocol === 'https:' &&
+      /^(www\.)?brandtwf\.com$/.test(window.location.hostname) &&
+      window.navigator.globalPrivacyControl !== true && window.navigator.doNotTrack !== '1';
+  }
+  function updateNotice() {
+    notice.hidden = !eligible(projectField.value);
+    if (notice.hidden) consent.checked = false;
+  }
+  if (notice && consent && projectField) {
+    consent.checked = false;
+    updateNotice();
+    projectField.addEventListener('change', updateNotice);
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) consent.checked = false;
+      updateNotice();
+    });
+  }
+
+  // Never initialize the SDK on a visit, failed POST or unchecked form.
+  // One guarded success path, one standard lead event, no manual user fields.
+  function measureRestoration() {
+    try {
+      if (!projectField || !eligible(projectField.value) || !consent.checked ||
+          notice.hidden || window.oaiq) return;
+      var q = function () { q.q.push(arguments); };
+      q.q = [];
+      window.oaiq = q;
+      q('consent', true);
+      q('init', { pixelId: pixelId });
+      var options = {};
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        options.event_id = window.crypto.randomUUID();
+      }
+      q('measure', 'lead_created', { type: 'customer_action' }, options);
+      var sdk = document.createElement('script');
+      sdk.async = true;
+      sdk.src = 'https://bzrcdn.openai.com/sdk/oaiq.min.js';
+      document.head.appendChild(sdk);
+    } catch (_) { /* Measurement must never block a quote. */ }
+  }
+
   // Preserve the existing, shared 24-hour lock, including reloads and both pages.
   if (sentRecently()) {
     var p = ok.querySelector('p');
@@ -208,11 +256,16 @@
     }
 
     var httpStatus = 0;
+    var measureThisRequest = false;
     Promise.resolve().then(function () {
+      var payload = new FormData(form);
+      try {
+        measureThisRequest = eligible(payload.get('project-type')) && consent.checked && !notice.hidden;
+      } catch (_) { /* Preserve the quote even if optional measurement is unavailable. */ }
       return fetch('/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(new FormData(form)).toString()
+        body: new URLSearchParams(payload).toString()
       });
     }).then(function (response) {
       if (!response.ok) { httpStatus = response.status; throw new Error('form_http_error'); }
@@ -221,6 +274,7 @@
       sending = false;
       try { localStorage.setItem(key, String(Date.now())); } catch (_) {}
       showConfirmation();
+      if (measureThisRequest && !response.redirected) measureRestoration();
       send('generate_lead', {
         event_category: 'contact_form',
         event_label: kitchen ? 'bwf_kitchen_landing' : 'bwf_quote_request',

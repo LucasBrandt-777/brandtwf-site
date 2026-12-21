@@ -596,6 +596,14 @@ a{text-decoration:none;color:inherit}
 .fta{border:1px solid rgba(201,168,76,.14);padding:.85rem;min-height:120px;resize:none}
 .fta:focus{border-color:var(--gold)}
 .fsel option{background:var(--black-3)}
+#bwf-restoration-measurement{font-size:.82rem;line-height:1.55;color:var(--gray-l)}
+#bwf-restoration-measurement label{display:flex;align-items:flex-start;gap:.65rem;font-weight:400;color:var(--white);cursor:pointer}
+#bwf-ads-consent{margin-top:.16rem;flex:none;width:1rem;height:1rem;accent-color:var(--gold)}
+#bwf-restoration-measurement p{margin:.4rem 0 .4rem 1.65rem}
+#bwf-restoration-measurement details{margin-left:1.65rem}
+#bwf-restoration-measurement details p{margin-left:0}
+#bwf-restoration-measurement a,#bwf-restoration-measurement summary{color:var(--gold);cursor:pointer}
+#bwf-restoration-measurement a{text-decoration:underline}
 .fsub{
   width:100%;padding:1.1rem;background:var(--gold);color:var(--black);border:none;
   font-family:var(--sans);font-size:.65rem;font-weight:500;letter-spacing:.22em;
@@ -1298,6 +1306,19 @@ a{text-decoration:none;color:inherit}
           </div>
         </div>
 
+        <div id="bwf-restoration-measurement" class="fg" data-pixel="WXYcnB8De6KNuMUj1EyiTH" hidden>
+          <label for="bwf-ads-consent">
+            <input id="bwf-ads-consent" type="checkbox" autocomplete="off" aria-describedby="bwf-ads-notice">
+            <span>Allow BWF to measure this request with ChatGPT Ads (optional)</span>
+          </label>
+          <p id="bwf-ads-notice">If you agree, the OpenAI pixel can use cookies and hashed contact details to match your request to an ad. Your choice won’t affect your quote.</p>
+          <details>
+            <summary>How measurement works</summary>
+            <p>After a successful restoration request, OpenAI may receive a submission event, the site origin, browser and click identifiers, and hashed contact details such as email or phone number. These help measure and improve advertising. BWF doesn’t include your project description or photos in this event.</p>
+            <p>The click cookie lasts up to 30 days and the browser cookie up to a year. You can clear them in your browser’s site settings. We ask again for each new request. <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a></p>
+          </details>
+        </div>
+
         <button type="submit" class="fsub"><span>Send My Request &rarr;</span></button>
 
       </form>
@@ -1766,6 +1787,6 @@ document.addEventListener('DOMContentLoaded', function() {
 </div>
 
 <!-- P0: shared form handler and GA4 funnel, independent of visual animations. -->
-<script src="/bwf-funnel-v1.js"></script>
+<script src="/bwf-funnel-v1.js?v=restore-20261220"></script>
 </body>
 </html>
