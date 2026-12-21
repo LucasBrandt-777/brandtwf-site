@@ -1311,6 +1311,28 @@ a{text-decoration:none;color:inherit}
           <input type="file" id="photo" name="photo" class="fi" accept="image/*" multiple style="padding:.75rem;cursor:pointer;">
           <p style="font-size:.72rem;color:var(--gray-l);margin-top:.45rem;line-height:1.5;">Upload one or more photos of your furniture, cabinets, or space for a faster, more accurate estimate.</p>
         </div>
+        <div id="bwf-restoration-quote-options" hidden>
+          <div class="fg">
+            <label class="fl" for="bwf-project-type">Project type (optional)</label>
+            <select class="fsel" id="bwf-project-type" name="project-type" autocomplete="off" disabled style="appearance:auto">
+              <option value="">Select your project</option>
+              <option value="Antique Furniture Restoration">Antique or heirloom furniture restoration</option>
+              <option value="Other">Other project</option>
+            </select>
+          </div>
+          <div id="bwf-restoration-measurement" class="fg" data-pixel="WXYcnB8De6KNuMUj1EyiTH" hidden>
+            <label for="bwf-ads-consent">
+              <input id="bwf-ads-consent" type="checkbox" autocomplete="off" aria-describedby="bwf-ads-notice">
+              <span>Allow BWF to measure this request with ChatGPT Ads (optional)</span>
+            </label>
+            <p id="bwf-ads-notice">If you agree, the OpenAI pixel can use cookies and hashed contact details to match your request to an ad. Your choice won’t affect your quote.</p>
+            <details>
+              <summary>How measurement works</summary>
+              <p>After a successful restoration request, OpenAI may receive a submission event, the site origin, browser and click identifiers, and hashed contact details such as email or phone number. These help measure and improve advertising. BWF doesn’t include your project description or photos in this event.</p>
+              <p>The click cookie lasts up to 30 days and the browser cookie up to a year. You can clear them in your browser’s site settings. We ask again for each new request. <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI privacy policy</a></p>
+            </details>
+          </div>
+        </div>
         <button type="submit" class="fsub"><span>Get My Free Quote &rarr;</span></button>
         <p style="font-size:.72rem;color:var(--gray-l);text-align:center;margin-top:.35rem;">Prefer to text? <a href="sms:+16892501209?&body=Hi%20Brandt%20Wood%20Finishing%2C%20I%27d%20like%20a%20quote.%20Here%20is%20a%20photo%20of%20my%20project%3A" style="color:var(--gold);text-decoration:none;border-bottom:1px solid rgba(201,168,76,.4);">Text a photo to (689) 250-1209</a> for a fast quote.</p>
       </form>
@@ -1780,6 +1802,27 @@ document.addEventListener('DOMContentLoaded', function() {
 </div>
 
 <!-- P0: shared form handler and GA4 funnel, independent of visual animations. -->
+<script id="bwf-restoration-quote-setup">
+// Only offer restoration measurement on the current paid landing route.
+// Bind the existing form handler after resolving the project field.
+(function () {
+  var options = document.getElementById('bwf-restoration-quote-options');
+  if (!options) return;
+  var params = new URLSearchParams(location.search);
+  function matches(key, value) {
+    var values = params.getAll(key);
+    return values.length === 1 && values[0] === value;
+  }
+  if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' ||
+      !matches('utm_source', 'chatgpt') || !matches('utm_medium', 'paid') ||
+      !matches('utm_campaign', 'bwf_antique_restoration_orlando_test')) {
+    options.remove();
+    return;
+  }
+  options.querySelector('select').disabled = false;
+  options.hidden = false;
+})();
+</script>
 <script src="/bwf-funnel-v1.js?v=lote4-20261220"></script>
 
 <!-- ═══ MOBILE STICKY SMS + CALL BAR ═══ -->
