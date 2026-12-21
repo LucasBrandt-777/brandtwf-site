@@ -12,7 +12,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function setup(t, file, options = {}) {
   const html = fs.readFileSync(path.join(root, file), 'utf8');
   const dom = new JSDOM(html, {
-    url: 'https://brandtwf.com/' + file,
+    url: 'https://brandtwf.com/' + file + (options.query || ''),
     runScripts: 'outside-only',
     pretendToBeVisual: true
     // No resources option: scripts, fonts, images and tags cannot make network requests.
@@ -51,6 +51,7 @@ function setup(t, file, options = {}) {
   if (options.noObserver) delete w.IntersectionObserver;
   // Let the analytics handler see clicks, but don't navigate to another document.
   d.addEventListener('click', e => e.preventDefault());
+  if (options.beforeRun) options.beforeRun(w);
   w.eval(code);
   return {
     w, d, form, events, posts, alerts,
@@ -465,3 +466,94 @@ test('restoration: independent of Google tag and inaccessible storage', async t 
   assert.equal(h.w.oaiq.q.filter(c=>c[0]==='measure').length,1);
   assert.equal(h.posts.length,1);
 });
+
+// Campaign contact references. Fixed ad fingerprints stand in for production URL
+// parameters here. All clicks are cancelled, and no call or message leaves jsdom.
+const restorationQuery = '?utm_source=chatgpt&utm_medium=paid&utm_campaign=bwf_antique_restoration_orlando_test';
+const sampleAd = 'ad_' + 'a'.repeat(32);
+const callNotes = h => [...h.d.querySelectorAll('.bwf-call-ref:not([hidden])')];
+const whatsApp = h => [...h.d.querySelectorAll('a[href^="https://wa.me/"]')];
+
+for (const [letter, fingerprint] of [
+  ['A', '0f83dc08c0464c11519bffca6b9625b0bb748c2ada8b1fa3937b676d77c7c358'],
+  ['B', 'f74bc9543c58f02ea8ad4c1490376a65f622f914a9e80e79c040cf2915152723']
+]) {
+  test('paid restoration ' + letter + ': two editable drafts, two call notes and no lead', async t => {
+    const h = setup(t, 'index.html', {
+      query: restorationQuery + '&utm_content=' + sampleAd + '&oppref=example-click#services',
+      beforeRun(w) {
+        w.TextEncoder = TextEncoder;
+        Object.defineProperty(w.crypto, 'subtle', { value: {
+          async digest(method, bytes) {
+            assert.equal(method,'SHA-256');
+            assert.equal(new TextDecoder().decode(bytes),sampleAd);
+            return Buffer.from(fingerprint,'hex');
+          }
+        }});
+      }
+    });
+    await tick();
+    const ref = 'GPT-' + letter;
+    assert.equal(callNotes(h).length, 2);
+    assert.equal(whatsApp(h).length, 2);
+    for (const note of callNotes(h)) {
+      const tel = note.previousElementSibling;
+      assert.equal(tel.getAttribute('aria-describedby'), note.id);
+      assert.equal(note.textContent, 'Mention ' + ref + ' when calling.');
+      assert.equal(tel.href, 'tel:+16892501209');
+      h.click(tel);
+    }
+    for (const a of whatsApp(h)) {
+      const url = new URL(a.href);
+      assert.equal(url.origin + url.pathname, 'https://wa.me/16892501209');
+      assert.deepEqual([...url.searchParams.keys()], ['text']);
+      assert.ok(url.searchParams.get('text').endsWith(' (Ref. ' + ref + ')'));
+      assert.doesNotMatch(a.href, /utm_|example-click|oppref|ad_aaaa/);
+      h.click(a.querySelector('span') || a);
+    }
+    h.w.eval(code);
+    await tick();
+    assert.equal(callNotes(h).length,2);
+    assert.ok(whatsApp(h).every(a => a.href.split('GPT-').length === 2));
+    assert.equal(h.event('phone_click').length, 2);
+    assert.equal(h.event('whatsapp_click').length, 2);
+    assert.equal(h.event('generate_lead').length, 0);
+    assert.equal(h.posts.length, 0);
+    assert.equal(h.w.oaiq, undefined);
+    assert.equal(h.w.localStorage.length + h.w.sessionStorage.length,0);
+  });
+}
+for (const suffix of ['', '&utm_content=%7Bad_id%7D', '&utm_content=' + sampleAd,
+                       '&utm_content=one&utm_content=two']) {
+  test('paid restoration: use only GPT-R when the ad is unavailable ' + suffix, async t => {
+    const h = setup(t,'index.html',{query:restorationQuery+suffix, noGtag:true, storageDenied:true});
+    await tick();
+    assert.equal(callNotes(h).length,2);
+    assert.ok(callNotes(h).every(n=>n.textContent.includes('GPT-R')));
+    assert.deepEqual(whatsApp(h).map(a=>new URL(a.href).searchParams.get('text')),[
+      "Hi, I'd like to request a quote from Brandt Wood Finishing. (Ref. GPT-R)",
+      'Olá, gostaria de enviar fotos do meu projeto. (Ref. GPT-R)'
+    ]);
+  });
+}
+
+for (const [name, query, privacy] of [
+  ['direct', ''],
+  ['Google', restorationQuery.replace('chatgpt','google')],
+  ['unpaid ChatGPT', restorationQuery.replace('paid','organic')],
+  ['other campaign', restorationQuery.replace('antique_restoration','kitchens')],
+  ['conflicting source', restorationQuery + '&utm_source=google'],
+  ['GPC', restorationQuery, ['globalPrivacyControl',true]],
+  ['DNT', restorationQuery, ['doNotTrack','1']]
+]) {
+  test('no paid contact references for ' + name, async t => {
+    const h=setup(t,'index.html',{query, beforeRun(w){
+      if (privacy) Object.defineProperty(w.navigator,privacy[0],{value:privacy[1]});
+    }});
+    await tick();
+    assert.equal(callNotes(h).length,0);
+    assert.ok(whatsApp(h).every(a=>!a.href.includes('GPT-')));
+    assert.equal(h.d.querySelectorAll('a[href^="tel:"][aria-describedby]').length,0);
+    assert.equal(h.w.oaiq,undefined);
+  });
+}

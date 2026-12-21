@@ -92,6 +92,49 @@
 
   if (!form || !ok) return;
 
+  // Keep only the short reference in the customer's draft. A click is not a lead.
+  // Match the paid landing URL on this page only, without saving visitor data.
+  async function showRestorationReference() {
+    if (page !== 'home' || window.navigator.globalPrivacyControl === true ||
+        window.navigator.doNotTrack === '1') return;
+    var params = new URLSearchParams(window.location.search);
+    function single(key) {
+      var values = params.getAll(key);
+      return values.length === 1 ? values[0] : '';
+    }
+    if (single('utm_source') !== 'chatgpt' || single('utm_medium') !== 'paid' ||
+        single('utm_campaign') !== 'bwf_antique_restoration_orlando_test') return;
+
+    var ref = 'GPT-R';
+    var ad = single('utm_content');
+    // Fingerprints of the two public ad parameters, never the visitor's click ID.
+    if (/^ad_[0-9a-f]{32}$/.test(ad) && window.crypto && window.crypto.subtle && window.TextEncoder) {
+      try {
+        var hash = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(ad));
+        var key = Array.from(new Uint8Array(hash), function (b) {
+          return b.toString(16).padStart(2, '0');
+        }).join('');
+        if (key === '0f83dc08c0464c11519bffca6b9625b0bb748c2ada8b1fa3937b676d77c7c358') ref = 'GPT-A'; // Antiques
+        if (key === 'f74bc9543c58f02ea8ad4c1490376a65f622f914a9e80e79c040cf2915152723') ref = 'GPT-B'; // Heirlooms
+      } catch (_) { /* Keep the campaign reference if the browser cannot resolve the ad. */ }
+    }
+
+    document.querySelectorAll('a[href^="tel:"] + .bwf-call-ref').forEach(function (note) {
+      note.textContent = 'Mention ' + ref + ' when calling.';
+      note.hidden = false;
+      note.previousElementSibling.setAttribute('aria-describedby', note.id);
+    });
+    document.querySelectorAll('a[href^="https://wa.me/"][data-bwf-contact]').forEach(function (link) {
+      var url = new URL(link.href);
+      var draft = url.searchParams.get('text');
+      if (!draft) return;
+      url.searchParams.set('text', draft + ' (Ref. ' + ref + ')');
+      url.search = url.searchParams.toString().replace(/\+/g, '%20');
+      link.href = url.href;
+    });
+  }
+  showRestorationReference().catch(function () { /* Leave the original contact links usable. */ });
+
   // Restoration only. This optional, unnamed checkbox is never sent with the quote.
   var notice = document.getElementById('bwf-restoration-measurement');
   var consent = document.getElementById('bwf-ads-consent');
