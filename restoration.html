@@ -262,6 +262,7 @@ a{text-decoration:none;color:inherit}
 /* form */
 .form-head{font-family:var(--serif);font-size:1.6rem;font-weight:300;color:var(--white);margin-bottom:2rem}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem}
+@media(max-width:768px){.f2{grid-template-columns:1fr}}
 .fg{margin-bottom:1.4rem}
 .fl{display:block;font-size:.56rem;letter-spacing:.2em;text-transform:uppercase;color:var(--gray);margin-bottom:.5rem}
 .fi,.fsel,.fta{
@@ -644,28 +645,35 @@ body:has(#viewer[open]){overflow:hidden}
         <input type="hidden" name="form-name" value="bwf-quote">
         <p style="display:none"><label>Don't fill this out: <input name="bot-field"></label></p>
         <input type="hidden" name="subject" id="bwf-subject" value="New quote request — %{submissionId}">
-        <div class="fg">
-          <label class="fl" for="fn">Name *</label>
-          <input type="text" id="fn" name="name" class="fi" placeholder="Your full name" autocomplete="name" required>
+        <div class="f2">
+          <div class="fg"><label class="fl" for="fn">First Name *</label><input type="text" id="fn" name="first-name" class="fi" placeholder="John" autocomplete="given-name" required></div>
+          <div class="fg"><label class="fl" for="ln">Last Name *</label><input type="text" id="ln" name="last-name" class="fi" placeholder="Smith" autocomplete="family-name" required></div>
+        </div>
+        <div class="f2">
+          <div class="fg"><label class="fl" for="em">Email *</label><input type="email" id="em" name="email" class="fi" placeholder="john@email.com" autocomplete="email" required></div>
+          <div class="fg"><label class="fl" for="ph">Phone *</label><input type="tel" id="ph" name="phone" class="fi" placeholder="(407) 000-0000" autocomplete="tel" required></div>
         </div>
         <div class="fg">
-          <label class="fl" for="ph">Phone *</label>
-          <input type="tel" id="ph" name="phone" class="fi" placeholder="(407) 000-0000" autocomplete="tel" required>
+          <label class="fl" for="bwf-project-type">Project Type *</label>
+          <select class="fsel" id="bwf-project-type" name="project-type" autocomplete="off" required style="appearance:auto">
+            <option value="" disabled>Select a service</option>
+            <option>Custom Millwork</option>
+            <option>Custom Kitchen Cabinets</option>
+            <option>Cabinetry, Built-ins &amp; Closets</option>
+            <option selected>Antique Furniture Restoration</option>
+            <option>Fine Upholstery</option>
+            <option>Commercial / Trade</option>
+            <option>Other</option>
+          </select>
         </div>
+        <div class="fg"><label class="fl" for="ct">City / Location *</label><input type="text" id="ct" name="city" class="fi" placeholder="Windermere, FL" autocomplete="address-level2" required></div>
+        <div class="fg"><label class="fl" for="mg">About Your Project *</label><textarea id="mg" name="message" class="fta" placeholder="Describe your project, piece, and timeline..." required></textarea></div>
         <div class="fg">
           <label class="fl" for="photo">Project Photo (Optional)</label>
           <input type="file" id="photo" name="photo" class="fi" accept="image/*" multiple style="padding:.75rem;cursor:pointer;">
           <p style="font-size:.72rem;color:var(--gray-l);margin-top:.45rem;line-height:1.5;">Upload one or more photos of your furniture, cabinets, or space for a faster, more accurate estimate.</p>
         </div>
         <div id="bwf-restoration-quote-options" hidden>
-          <div class="fg">
-            <label class="fl" for="bwf-project-type">Project type (optional)</label>
-            <select class="fsel" id="bwf-project-type" name="project-type" autocomplete="off" disabled style="appearance:auto">
-              <option value="">Select your project</option>
-              <option value="Antique Furniture Restoration">Antique or heirloom furniture restoration</option>
-              <option value="Other">Other project</option>
-            </select>
-          </div>
           <div id="bwf-restoration-measurement" class="fg" data-pixel="WXYcnB8De6KNuMUj1EyiTH" hidden>
             <label for="bwf-ads-consent">
               <input id="bwf-ads-consent" type="checkbox" autocomplete="off" aria-describedby="bwf-ads-notice">
@@ -863,7 +871,6 @@ body:has(#viewer[open]){overflow:hidden}
     options.remove();
     return;
   }
-  options.querySelector('select').disabled = false;
   options.hidden = false;
 })();
 </script>
